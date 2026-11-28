@@ -32,7 +32,7 @@ try {
       "--ignore-scripts",
       "--no-fund",
       `./${tarballName}`,
-      "better-auth@^1.6.23",
+      "better-auth@^1.7.28",
       "react@18",
       "react-dom@18",
     ],

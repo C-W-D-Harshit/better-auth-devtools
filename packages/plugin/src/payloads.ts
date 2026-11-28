@@ -1,5 +1,7 @@
 import type {
+  DevtoolsOrganizationMembership,
   DevtoolsPanelFieldConfig,
+  DevtoolsUserSummary,
   DevtoolsSessionPatch,
   DevtoolsSessionView,
   ManagedTestUserRecord,
@@ -15,6 +17,9 @@ export interface DevtoolsPublicConfig {
     editSession: boolean;
     /** Default editing writes Better Auth user fields; a patch hook owns custom data. */
     editTarget?: "user" | "custom";
+    organizations?: boolean;
+    switchToAnyUser?: boolean;
+    expireSession?: boolean;
   };
 }
 
@@ -28,6 +33,12 @@ export interface SearchUsersRequest {
 
 export interface SearchUsersResponse {
   users: ManagedTestUserRecord[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
+export interface SearchAllUsersResponse {
+  users: DevtoolsUserSummary[];
   nextCursor: string | null;
   hasMore: boolean;
 }
@@ -66,6 +77,9 @@ export interface SessionResponse<
 > {
   session: DevtoolsSessionView<TFields, TEditableKey> | null;
   managedUser?: ManagedTestUserRecord | null;
+  /** Present when the organization plugin is installed. */
+  organizations?: DevtoolsOrganizationMembership[];
+  activeOrganizationId?: string | null;
 }
 
 export interface UpdateSessionRequest<
@@ -80,6 +94,10 @@ export interface UpdateSessionResponse<
   TEditableKey extends keyof TFields & string = keyof TFields & string,
 > {
   session: DevtoolsSessionView<TFields, TEditableKey>;
+}
+
+export interface ExpireSessionResponse {
+  success: true;
 }
 
 export interface DevtoolsErrorResponse {

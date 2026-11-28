@@ -28,7 +28,7 @@ export function createDevtoolsIntegration<
   TEditableKey extends keyof TFields & string,
 >(
   config: DevtoolsPluginConfig<TTemplates, TFields, TEditableKey>,
-  panel: DevtoolsPanelConfig = {}
+  panel: DevtoolsPanelConfig = {},
 ): DevtoolsIntegration<keyof TTemplates & string, TFields, TEditableKey> {
   return {
     enabled: panel.enabled ?? isDevtoolsEnabled(config.enabled),

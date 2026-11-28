@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const packageDirectory = join(root, "packages", "plugin");
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "better-auth-devtools-"));
-const betterAuthVersion = process.env.BETTER_AUTH_SMOKE_VERSION ?? "^1.6.23";
+const betterAuthVersion = process.env.BETTER_AUTH_SMOKE_VERSION ?? "^1.7.28";
 
 try {
   execFileSync(
@@ -48,10 +48,14 @@ try {
     import { devtools } from "better-auth-devtools";
     import { devtoolsClientPlugin } from "better-auth-devtools/plugin";
     import { BetterAuthDevtools } from "better-auth-devtools/react";
+    import { signInAs } from "better-auth-devtools/playwright";
+    import { mountBetterAuthDevtools } from "better-auth-devtools/vanilla";
 
     assert.equal(devtools().id, "better-auth-devtools");
     assert.equal(devtoolsClientPlugin().id, "better-auth-devtools");
     assert.equal(typeof BetterAuthDevtools, "function");
+    assert.equal(typeof signInAs, "function");
+    assert.equal(typeof mountBetterAuthDevtools, "function");
     assert.equal(
       renderToString(React.createElement(BetterAuthDevtools, { enabled: false })),
       ""

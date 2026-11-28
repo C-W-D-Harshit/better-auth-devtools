@@ -6,6 +6,29 @@ export interface ManagedTestUserTemplate<
   meta?: TMeta;
   /** Fields written to Better Auth's user model by the zero-config creator. */
   user?: Record<string, unknown>;
+  /** Requires the organization plugin. The org is created on first use. */
+  organization?: DevtoolsOrganizationTemplate;
+}
+
+export interface DevtoolsOrganizationTemplate {
+  slug: string;
+  /** Defaults to the slug. */
+  name?: string;
+  /** Defaults to `member`. */
+  role?: string;
+}
+
+export interface DevtoolsOrganizationMembership {
+  id: string;
+  name: string;
+  slug: string;
+  role: string;
+}
+
+export interface DevtoolsUserSummary {
+  userId: string;
+  email: string;
+  label: string;
 }
 
 export type DevtoolsTemplateKey<
@@ -114,15 +137,15 @@ export interface DevtoolsPluginConfig<
   /** Runs before Better Auth removes a managed user, its accounts, and sessions. */
   beforeDeleteManagedUser?: (args: DeleteManagedUserArgs) => Promise<void>;
   /** Optional override for applications that need a custom session view. */
-  getSessionView?: (args: GetSessionViewArgs) => Promise<
-    DevtoolsSessionView<TFields, TEditableKey>
-  >;
+  getSessionView?: (
+    args: GetSessionViewArgs,
+  ) => Promise<DevtoolsSessionView<TFields, TEditableKey>>;
   /**
    * Optional override for editing. Without it, allowed fields are written to
    * the Better Auth user model.
    */
   patchSession?: (
-    args: PatchSessionArgs<TFields, TEditableKey>
+    args: PatchSessionArgs<TFields, TEditableKey>,
   ) => Promise<DevtoolsSessionView<TFields, TEditableKey>>;
   /**
    * Explicit development opt-in. `DEV_AUTH_ENABLED=true` is the environment
@@ -131,6 +154,11 @@ export interface DevtoolsPluginConfig<
   enabled?: boolean | (() => boolean);
   /** In-memory limiter enforced independently of Better Auth's global limiter. */
   rateLimit?: false | DevtoolsRateLimitOptions;
+  /**
+   * Let the panel list and switch to every user in the database, not only
+   * DevTools-managed users. Defaults to false.
+   */
+  switchToAnyUser?: boolean;
 }
 
 export type DevtoolsOptions<
@@ -148,12 +176,14 @@ export type InferDevtoolsTemplateKey<
 
 export type InferDevtoolsSessionFields<
   TConfig extends DevtoolsPluginConfig<any, any, any>,
-> = TConfig extends DevtoolsPluginConfig<any, infer TFields, any>
-  ? TFields
-  : never;
+> =
+  TConfig extends DevtoolsPluginConfig<any, infer TFields, any>
+    ? TFields
+    : never;
 
 export type InferDevtoolsEditableKey<
   TConfig extends DevtoolsPluginConfig<any, any, any>,
-> = TConfig extends DevtoolsPluginConfig<any, any, infer TEditableKey>
-  ? TEditableKey
-  : never;
+> =
+  TConfig extends DevtoolsPluginConfig<any, any, infer TEditableKey>
+    ? TEditableKey
+    : never;

@@ -1,12 +1,12 @@
 # Better Auth DevTools
 
-Better Auth DevTools adds a floating React panel to your app. Use it to create test users, switch the browser to their sessions, and inspect the current session. You can also choose which user fields the panel may edit. This is an unofficial development tool; its server endpoints are disabled when `NODE_ENV=production`.
+Better Auth DevTools adds a floating panel to your app. Use it to create test users, switch the browser to their sessions, pick their organization, expire a session, and inspect the current session. You can also choose which user fields the panel may edit. A Playwright helper signs end-to-end tests in as the same personas. This is an unofficial development tool; its server endpoints are disabled when `NODE_ENV=production`.
 
-The panel can switch only to users it created and recorded.
+By default the panel can switch only to users it created and recorded. Set `switchToAnyUser: true` to switch to any user in the database.
 
 ## Manual quick start
 
-Start with an existing Better Auth app and a persistent database. You need Node.js 20+, Better Auth `>=1.6.11 <2`, and React and React DOM 18+. The package is ESM-only.
+Start with an existing Better Auth app and a persistent database. You need Node.js 20+ and Better Auth `>=1.6.13 <2`. The React panel needs React and React DOM 18+; other frameworks use the [bundled panel](#apps-without-react). The package is ESM-only.
 
 ### 1. Install in the app workspace
 
@@ -45,7 +45,7 @@ DevTools stores a record for each test user it creates. Run the schema command f
 | Prisma | Run `pnpm exec auth generate`, review the model changes, then run your Prisma migration. |
 | Drizzle | Run `pnpm exec auth generate`, review the schema changes, then run your Drizzle migration. |
 
-These commands assume `auth` is installed in the app. Otherwise, run a CLI version that matches your Better Auth version. For Better Auth 1.6.23, use `pnpm dlx auth@1.6.23 migrate` or `pnpm dlx auth@1.6.23 generate`. Other package managers have equivalents of `exec` and `dlx`. Add `--config path/to/your/auth.ts` if the CLI cannot find your auth config. Check the target database before migrating. Keep existing tables and data, and repeat this step when the plugin schema changes.
+These commands assume `auth` is installed in the app. Otherwise, run a CLI version that matches your Better Auth version. For Better Auth 1.7.28, use `pnpm dlx auth@1.7.28 migrate` or `pnpm dlx auth@1.7.28 generate`. The 1.7 CLI needs Node.js 22.12+. Other package managers have equivalents of `exec` and `dlx`. Add `--config path/to/your/auth.ts` if the CLI cannot find your auth config. Check the target database before migrating. Keep existing tables and data, and repeat this step when the plugin schema changes.
 
 If a required user field has no database default, give it a value in every relevant DevTools template. An ORM column alone does not register the field with Better Auth. The role example below shows how to configure one.
 
@@ -147,9 +147,60 @@ Import `devtools` from `better-auth-devtools` in the same server config. DevTool
 
 To edit a field in the panel, add it to `editableFields` in the same `devtools()` call. Supported types are `string`, `number`, `boolean`, and `select`. Without a callback, edits update the Better Auth user model.
 
+## Organizations
+
+If the app uses the Better Auth organization plugin, a template can put each new user in an organization with a role:
+
+```ts
+devtools({
+  enabled: true,
+  templates: {
+    owner: {
+      label: "Acme owner",
+      organization: { slug: "acme", name: "Acme", role: "owner" },
+    },
+    member: { label: "Acme member", organization: { slug: "acme" } },
+  },
+}),
+```
+
+DevTools creates the organization the first time a template uses its slug, and later users join the same one. `role` defaults to `member`. Switching to the user makes that organization active. The panel lists the user's memberships and changes the active one through the organization plugin's `set-active` endpoint. Deleting a managed user also removes their memberships. A template with `organization` fails at startup if the organization plugin is missing.
+
+## End-to-end tests with Playwright
+
+`signInAs` signs a Playwright `BrowserContext` or `Page` in as a DevTools user. Pass a template key to create a fresh user, or a `userId` to reuse one:
+
+```ts
+import { test, expect } from "@playwright/test";
+import { signInAs } from "better-auth-devtools/playwright";
+
+const baseURL = "http://localhost:3000";
+
+test("admins see billing", async ({ page }) => {
+  await signInAs(page, { template: "admin" }, { baseURL });
+  await page.goto(`${baseURL}/billing`);
+  await expect(page.getByRole("heading", { name: "Billing" })).toBeVisible();
+});
+```
+
+It returns the session view, plus the managed user record when the user is managed. With `switchToAnyUser: true`, a `userId` can name an unmanaged user, and `managedUser` is then absent. `signInAs` only sets cookies; `page.goto` still needs an absolute URL or Playwright's own `baseURL`. Pass `basePath` if Better Auth is not served at `/api/auth`. Failed requests throw a `DevtoolsRequestError` with the server's `code`. Run the app with `NODE_ENV` other than `production`, because DevTools is disabled in production builds. For large suites, set `rateLimit: false` in the test environment.
+
+## Apps without React
+
+`mountBetterAuthDevtools` renders the same panel in a shadow root, with React bundled in. Call it once from a development-only entry point in Vue, Svelte, Solid, or plain JavaScript. With Vite:
+
+```ts
+if (import.meta.env.DEV) {
+  const { mountBetterAuthDevtools } = await import("better-auth-devtools/vanilla");
+  mountBetterAuthDevtools({ basePath: "/api/auth" });
+}
+```
+
+Without Vite, use your bundler's development flag, or load a separate development-only script that calls `mountBetterAuthDevtools()`. It accepts the same options as `<BetterAuthDevtools />`, plus `target` (defaults to `document.body`), and returns a function that removes the panel. The bundle adds about 66 KB gzipped, so keep the import behind a development check.
+
 ## Advanced configuration
 
-The default template creates a verified user with a `@test.local` email address. The panel lists up to 100 recent managed users, shows the current Better Auth user and session, and can delete managed users. The default session view hides raw tokens and secret-like fields. Writes require a trusted browser origin and pass through Better Auth's origin and CSRF checks. DevTools also limits request rates in memory.
+The default template creates a verified user with a `@test.local` email address. The panel lists up to 100 recent managed users, shows the current Better Auth user and session, and can delete managed users. **Expire** marks the current session expired on the server without reloading the page, so the app's next auth request sees the expiry. `switchToAnyUser: true` adds an **All users** list that can switch to any user; only managed users can be deleted. Use it only with development data. The default session view hides raw tokens and secret-like fields. Writes require a trusted browser origin and pass through Better Auth's origin and CSRF checks. DevTools also limits request rates in memory.
 
 If user or session data lives outside Better Auth's user model, add callbacks to the same `devtools()` configuration:
 
@@ -202,6 +253,7 @@ The panel hides when DevTools is disabled or unavailable on the server. `reloadO
 ## Troubleshooting
 
 - Panel missing: check the development opt-in, auth base path, panel mount, and schema migration. Inspect the response from the DevTools config endpoint.
+- `Database schema mismatch ... devtoolsUser` on Better Auth 1.7+: apply the plugin schema (step 3). Better Auth 1.7 checks the schema before it serves any request.
 - `403 UNTRUSTED_ORIGIN`: use an origin in Better Auth's `trustedOrigins`.
 - `429 RATE_LIMITED`: wait for the current 60-second window or adjust the development `rateLimit` option.
 - ORM model missing: generate again from the correct auth config, then apply the ORM migration.

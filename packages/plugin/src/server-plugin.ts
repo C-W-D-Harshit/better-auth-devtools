@@ -1,4 +1,4 @@
-import type { BetterAuthPlugin } from "better-auth";
+import type { BetterAuthPlugin, DBAdapter } from "better-auth";
 import {
   APIError,
   createAuthEndpoint,
@@ -7,11 +7,22 @@ import {
   getSessionFromCtx,
   originCheckMiddleware,
 } from "better-auth/api";
-import { deleteSessionCookie, setSessionCookie } from "better-auth/cookies";
+import {
+  createSessionStore,
+  deleteSessionCookie,
+  expireCookie,
+  setSessionCookie,
+} from "better-auth/cookies";
 import * as z from "zod";
 import { ENDPOINTS } from "./endpoints.js";
 import { ErrorCode } from "./errors.js";
 import { isDevtoolsEnabled } from "./guards.js";
+import {
+  joinTemplateOrganization,
+  leaveAllOrganizations,
+  listMemberships,
+  templateOrganizationId,
+} from "./organizations.js";
 import type {
   DevtoolsOptions,
   DevtoolsSessionPatch,
@@ -46,6 +57,11 @@ const loginBody = z.object({ userId: z.string().min(1) });
 const updateSessionBody = z.object({
   patch: z.record(z.string(), z.unknown()),
 });
+const searchAllUsersQuery = z.object({
+  query: z.string().max(100).optional(),
+  cursor: z.string().min(1).max(256).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(25),
+});
 const searchUsersQuery = z.object({
   query: z.string().max(100).optional(),
   cursor: z.string().min(1).max(256).optional(),
@@ -68,20 +84,6 @@ function missingMigration(error: unknown): boolean {
   if (/no such table:.*devtools.?user/i.test(String(candidate.message)))
     return true;
   return candidate.cause !== error && missingMigration(candidate.cause);
-}
-
-function guardCheck(configured?: boolean | (() => boolean)) {
-  if (!isDevtoolsEnabled(configured)) {
-    return {
-      enabled: false,
-      error: {
-        code: ErrorCode.FEATURE_DISABLED,
-        message: "Better Auth DevTools is unavailable in this environment.",
-      },
-    } as const;
-  }
-
-  return { enabled: true } as const;
 }
 
 function freshSession(ctx: Parameters<typeof getSessionFromCtx>[0]) {
@@ -160,6 +162,52 @@ function createEmail(templateKey: string, template: ManagedTestUserTemplate) {
     : `${template.emailPattern}+${suffix}`;
 }
 
+async function searchPage(
+  adapter: DBAdapter,
+  {
+    model,
+    fields,
+    query,
+    cursor,
+    limit,
+  }: {
+    model: string;
+    fields: string[];
+    query?: string;
+    cursor?: string;
+    limit: number;
+  },
+) {
+  const cursorWhere = cursor
+    ? [{ field: "id", operator: "gt" as const, value: cursor }]
+    : [];
+  const search = query?.trim();
+  const records = await adapter.findMany<Record<string, unknown>>({
+    model,
+    where: search
+      ? [
+          ...cursorWhere,
+          ...fields.map((field) => ({
+            field,
+            operator: "contains" as const,
+            value: search,
+            mode: "insensitive" as const,
+            connector: "OR" as const,
+          })),
+        ]
+      : cursorWhere,
+    limit: limit + 1,
+    sortBy: { field: "id", direction: "asc" },
+  });
+  const hasMore = records.length > limit;
+  const page = records.slice(0, limit);
+  return {
+    records: page,
+    hasMore,
+    nextCursor: hasMore ? String(page.at(-1)!.id) : null,
+  };
+}
+
 function defaultSessionView<
   TFields extends Record<string, unknown>,
   TEditableKey extends keyof TFields & string,
@@ -185,6 +233,7 @@ function defaultSessionView<
       "updatedAt",
       "ipAddress",
       "userAgent",
+      "activeOrganizationId",
     ].flatMap((key) => (key in session ? [[key, session[key]]] : [])),
   );
 
@@ -242,9 +291,12 @@ export const devtools = <
   }
 
   const devtoolsRequestMiddleware = createAuthMiddleware(async () => {
-    const guard = guardCheck(config.enabled);
-    if (!guard.enabled) {
-      fail("FORBIDDEN", guard.error.code, guard.error.message);
+    if (!isDevtoolsEnabled(config.enabled)) {
+      fail(
+        "FORBIDDEN",
+        ErrorCode.FEATURE_DISABLED,
+        "Better Auth DevTools is unavailable in this environment.",
+      );
     }
 
     if (config.rateLimit === false) return;
@@ -285,9 +337,29 @@ export const devtools = <
     }
     editableKeys.add(field.key);
   }
+  const writeMiddleware = [
+    devtoolsRequestMiddleware,
+    trustedRequestMiddleware,
+    originCheckMiddleware,
+    formCsrfMiddleware,
+  ];
+  const organizationTemplates = Object.entries(templates).filter(
+    ([, template]) => template.organization,
+  );
 
   return {
     id: "better-auth-devtools",
+
+    init(context) {
+      if (
+        organizationTemplates.length > 0 &&
+        !context.hasPlugin("organization")
+      ) {
+        throw new Error(
+          `Better Auth DevTools template "${organizationTemplates[0][0]}" sets organization, which requires the organization plugin.`,
+        );
+      }
+    },
 
     schema: {
       devtoolsUser: {
@@ -317,11 +389,6 @@ export const devtools = <
         ENDPOINTS.CONFIG,
         { method: "GET", use: [devtoolsRequestMiddleware] },
         async (ctx) => {
-          const guard = guardCheck(config.enabled);
-          if (!guard.enabled) {
-            fail("FORBIDDEN", guard.error.code, guard.error.message);
-          }
-
           try {
             await ctx.context.adapter.count({ model: "devtoolsUser" });
           } catch (error) {
@@ -362,6 +429,9 @@ export const devtools = <
               editTarget: config.patchSession
                 ? ("custom" as const)
                 : ("user" as const),
+              organizations: ctx.context.hasPlugin("organization"),
+              switchToAnyUser: config.switchToAnyUser === true,
+              expireSession: true as const,
             },
           });
         },
@@ -371,11 +441,6 @@ export const devtools = <
         ENDPOINTS.LIST_USERS,
         { method: "GET", use: [devtoolsRequestMiddleware] },
         async (ctx) => {
-          const guard = guardCheck(config.enabled);
-          if (!guard.enabled) {
-            fail("FORBIDDEN", guard.error.code, guard.error.message);
-          }
-
           const users = await ctx.context.adapter.findMany({
             model: "devtoolsUser",
             limit: 100,
@@ -396,43 +461,49 @@ export const devtools = <
           use: [devtoolsRequestMiddleware],
         },
         async (ctx) => {
-          const query = ctx.query.query?.trim();
-          const cursorWhere = ctx.query.cursor
-            ? [
-                {
-                  field: "id",
-                  operator: "gt" as const,
-                  value: ctx.query.cursor,
-                },
-              ]
-            : [];
-          const records = await ctx.context.adapter.findMany<
-            Record<string, unknown>
-          >({
-            model: "devtoolsUser",
-            where: query
-              ? [
-                  ...cursorWhere,
-                  ...["label", "email", "templateKey"].map((field) => ({
-                    field,
-                    operator: "contains" as const,
-                    value: query,
-                    mode: "insensitive" as const,
-                    connector: "OR" as const,
-                  })),
-                ]
-              : cursorWhere,
-            limit: ctx.query.limit + 1,
-            sortBy: { field: "id", direction: "asc" },
-          });
-          const hasMore = records.length > ctx.query.limit;
-          const users = records
-            .slice(0, ctx.query.limit)
-            .map(toManagedTestUserRecord);
+          const { records, hasMore, nextCursor } = await searchPage(
+            ctx.context.adapter,
+            {
+              model: "devtoolsUser",
+              fields: ["label", "email", "templateKey"],
+              ...ctx.query,
+            },
+          );
           return ctx.json({
-            users,
+            users: records.map(toManagedTestUserRecord),
             hasMore,
-            nextCursor: hasMore ? users.at(-1)!.id : null,
+            nextCursor,
+          });
+        },
+      ),
+
+      searchAllDevtoolsUsers: createAuthEndpoint(
+        ENDPOINTS.SEARCH_ALL_USERS,
+        {
+          method: "GET",
+          query: searchAllUsersQuery,
+          use: [devtoolsRequestMiddleware],
+        },
+        async (ctx) => {
+          if (!config.switchToAnyUser) {
+            fail(
+              "FORBIDDEN",
+              ErrorCode.UNMANAGED_USER,
+              "Set switchToAnyUser: true to list every user.",
+            );
+          }
+          const { records, hasMore, nextCursor } = await searchPage(
+            ctx.context.adapter,
+            { model: "user", fields: ["name", "email"], ...ctx.query },
+          );
+          return ctx.json({
+            users: records.map((user) => ({
+              userId: String(user.id),
+              email: String(user.email),
+              label: typeof user.name === "string" ? user.name : "",
+            })),
+            hasMore,
+            nextCursor,
           });
         },
       ),
@@ -442,19 +513,9 @@ export const devtools = <
         {
           method: "POST",
           body: createUserBody,
-          use: [
-            devtoolsRequestMiddleware,
-            trustedRequestMiddleware,
-            originCheckMiddleware,
-            formCsrfMiddleware,
-          ],
+          use: writeMiddleware,
         },
         async (ctx) => {
-          const guard = guardCheck(config.enabled);
-          if (!guard.enabled) {
-            fail("FORBIDDEN", guard.error.code, guard.error.message);
-          }
-
           const templateKey = ctx.body.template;
           if (!isValidTemplateKey(templateKey, templates)) {
             fail(
@@ -467,6 +528,12 @@ export const devtools = <
           const template = templates[templateKey];
           const email = createEmail(templateKey, template);
           let createdUserId: string | undefined;
+          const removeUser = async (userId: string) => {
+            if (ctx.context.hasPlugin("organization")) {
+              await leaveAllOrganizations(ctx.context.adapter, userId);
+            }
+            await ctx.context.internalAdapter.deleteUser(userId);
+          };
 
           try {
             const result = config.createManagedUser
@@ -475,32 +542,44 @@ export const devtools = <
                   template: template as TTemplates[keyof TTemplates & string],
                   email,
                 })
-              : await ctx.context.internalAdapter.createUser({
-                  ...Object.fromEntries(
-                    Object.entries(template.user ?? {}).filter(
-                      ([key]) =>
-                        ![
-                          "id",
-                          "userId",
-                          "email",
-                          "createdAt",
-                          "updatedAt",
-                          "templateKey",
-                        ].includes(key),
+              : await ctx.context.internalAdapter.createUser(
+                  {
+                    ...Object.fromEntries(
+                      Object.entries(template.user ?? {}).filter(
+                        ([key]) =>
+                          ![
+                            "id",
+                            "userId",
+                            "email",
+                            "createdAt",
+                            "updatedAt",
+                            "templateKey",
+                          ].includes(key),
+                      ),
                     ),
-                  ),
-                  emailVerified:
-                    typeof template.user?.emailVerified === "boolean"
-                      ? template.user.emailVerified
-                      : true,
-                  name:
-                    typeof template.user?.name === "string"
-                      ? template.user.name
-                      : template.label,
-                  email,
-                });
+                    emailVerified:
+                      typeof template.user?.emailVerified === "boolean"
+                        ? template.user.emailVerified
+                        : true,
+                    name:
+                      typeof template.user?.name === "string"
+                        ? template.user.name
+                        : template.label,
+                    email,
+                  },
+                  { method: "devtools" },
+                );
 
-            createdUserId = "userId" in result ? result.userId : result.id;
+            const userId: string =
+              "userId" in result ? result.userId : result.id;
+            createdUserId = userId;
+            if (template.organization) {
+              await joinTemplateOrganization(
+                ctx.context.adapter,
+                userId,
+                template.organization,
+              );
+            }
             const resultEmail =
               typeof result.email === "string" ? result.email : email;
             const resultLabel =
@@ -511,7 +590,7 @@ export const devtools = <
             const record = await ctx.context.adapter.create({
               model: "devtoolsUser",
               data: {
-                userId: createdUserId,
+                userId,
                 templateKey,
                 label: resultLabel,
                 email: resultEmail,
@@ -525,14 +604,12 @@ export const devtools = <
             });
           } catch (error) {
             if (createdUserId) {
-              await ctx.context.internalAdapter
-                .deleteUser(createdUserId)
-                .catch((cleanupError: unknown) =>
-                  ctx.context.logger.error(
-                    "Better Auth DevTools failed to roll back a managed user",
-                    cleanupError,
-                  ),
-                );
+              await removeUser(createdUserId).catch((cleanupError: unknown) =>
+                ctx.context.logger.error(
+                  "Better Auth DevTools failed to roll back a managed user",
+                  cleanupError,
+                ),
+              );
             }
             ctx.context.logger.error(
               "Better Auth DevTools failed to create a managed user",
@@ -552,19 +629,9 @@ export const devtools = <
         {
           method: "POST",
           body: deleteUserBody,
-          use: [
-            devtoolsRequestMiddleware,
-            trustedRequestMiddleware,
-            originCheckMiddleware,
-            formCsrfMiddleware,
-          ],
+          use: writeMiddleware,
         },
         async (ctx) => {
-          const guard = guardCheck(config.enabled);
-          if (!guard.enabled) {
-            fail("FORBIDDEN", guard.error.code, guard.error.message);
-          }
-
           const managed = await ctx.context.adapter.findOne({
             model: "devtoolsUser",
             where: [{ field: "userId", value: ctx.body.userId }],
@@ -586,6 +653,9 @@ export const devtools = <
           });
           const current = await freshSession(ctx);
           const deletingCurrent = current?.user.id === ctx.body.userId;
+          if (ctx.context.hasPlugin("organization")) {
+            await leaveAllOrganizations(ctx.context.adapter, ctx.body.userId);
+          }
           await ctx.context.internalAdapter.deleteUser(ctx.body.userId);
           await ctx.context.internalAdapter.deleteUserSessions(ctx.body.userId);
           await ctx.context.adapter.deleteMany({
@@ -603,31 +673,24 @@ export const devtools = <
         {
           method: "POST",
           body: loginBody,
-          use: [
-            devtoolsRequestMiddleware,
-            trustedRequestMiddleware,
-            originCheckMiddleware,
-            formCsrfMiddleware,
-          ],
+          use: writeMiddleware,
         },
         async (ctx) => {
-          const guard = guardCheck(config.enabled);
-          if (!guard.enabled) {
-            fail("FORBIDDEN", guard.error.code, guard.error.message);
-          }
-
           const userId = ctx.body.userId;
-          const managed = await ctx.context.adapter.findOne({
+          const managed = await ctx.context.adapter.findOne<
+            Record<string, unknown>
+          >({
             model: "devtoolsUser",
             where: [{ field: "userId", value: userId }],
           });
-          if (!managed) {
+          if (!managed && !config.switchToAnyUser) {
             fail(
               "FORBIDDEN",
               ErrorCode.UNMANAGED_USER,
               "Only DevTools-managed users can be switched to.",
             );
           }
+          const managedUser = managed ? toManagedTestUserRecord(managed) : null;
 
           try {
             const user = await ctx.context.internalAdapter.findUserById(userId);
@@ -640,10 +703,22 @@ export const devtools = <
             }
 
             const current = await freshSession(ctx);
+            const activeOrganizationId =
+              managedUser && ctx.context.hasPlugin("organization")
+                ? await templateOrganizationId(
+                    ctx.context.adapter,
+                    userId,
+                    templates[managedUser.templateKey]?.organization,
+                  )
+                : undefined;
             const session =
               current?.user.id === userId
                 ? current.session
-                : await ctx.context.internalAdapter.createSession(userId);
+                : await ctx.context.internalAdapter.createSession(
+                    userId,
+                    false,
+                    activeOrganizationId ? { activeOrganizationId } : undefined,
+                  );
             await setSessionCookie(ctx, { session, user });
             const sessionView = config.getSessionView
               ? await config.getSessionView({ userId, sessionId: session.id })
@@ -655,9 +730,7 @@ export const devtools = <
 
             return ctx.json({
               session: sessionView,
-              managedUser: toManagedTestUserRecord(
-                managed as Record<string, unknown>,
-              ),
+              managedUser: managedUser ?? undefined,
             });
           } catch (error) {
             if (error instanceof APIError) {
@@ -680,11 +753,6 @@ export const devtools = <
         ENDPOINTS.SESSION,
         { method: "GET", use: [devtoolsRequestMiddleware] },
         async (ctx) => {
-          const guard = guardCheck(config.enabled);
-          if (!guard.enabled) {
-            fail("FORBIDDEN", guard.error.code, guard.error.message);
-          }
-
           const current = await freshSession(ctx);
           if (!current) {
             return ctx.json({ session: null });
@@ -708,9 +776,22 @@ export const devtools = <
               model: "devtoolsUser",
               where: [{ field: "userId", value: current.user.id }],
             });
+            const organizations = ctx.context.hasPlugin("organization")
+              ? {
+                  organizations: await listMemberships(
+                    ctx.context.adapter,
+                    current.user.id,
+                  ),
+                  activeOrganizationId:
+                    typeof current.session.activeOrganizationId === "string"
+                      ? current.session.activeOrganizationId
+                      : null,
+                }
+              : {};
             return ctx.json({
               session: sessionView,
               managedUser: managed ? toManagedTestUserRecord(managed) : null,
+              ...organizations,
             });
           } catch (error) {
             ctx.context.logger.error(
@@ -726,24 +807,42 @@ export const devtools = <
         },
       ),
 
+      expireDevtoolsSession: createAuthEndpoint(
+        ENDPOINTS.EXPIRE_SESSION,
+        { method: "POST", use: writeMiddleware },
+        async (ctx) => {
+          const current = await freshSession(ctx);
+          if (!current) {
+            fail(
+              "UNAUTHORIZED",
+              ErrorCode.NO_ACTIVE_SESSION,
+              "There is no session to expire.",
+            );
+          }
+          await ctx.context.internalAdapter.updateSession(
+            current.session.token,
+            { expiresAt: new Date(Date.now() - 1_000) },
+          );
+          const { sessionData } = ctx.context.authCookies;
+          expireCookie(ctx, sessionData);
+          const sessionStore = createSessionStore(
+            sessionData.name,
+            sessionData.attributes,
+            ctx,
+          );
+          sessionStore.setCookies(sessionStore.clean());
+          return ctx.json({ success: true as const });
+        },
+      ),
+
       updateDevtoolsSession: createAuthEndpoint(
         ENDPOINTS.UPDATE_SESSION,
         {
           method: "POST",
           body: updateSessionBody,
-          use: [
-            devtoolsRequestMiddleware,
-            trustedRequestMiddleware,
-            originCheckMiddleware,
-            formCsrfMiddleware,
-          ],
+          use: writeMiddleware,
         },
         async (ctx) => {
-          const guard = guardCheck(config.enabled);
-          if (!guard.enabled) {
-            fail("FORBIDDEN", guard.error.code, guard.error.message);
-          }
-
           if (editableFields.length === 0) {
             fail(
               "BAD_REQUEST",

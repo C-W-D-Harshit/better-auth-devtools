@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
+import { organization } from "better-auth/plugins";
 import { devtools } from "better-auth-devtools";
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
@@ -19,11 +20,13 @@ export const devtoolsPlugin = devtools({
       label: "Admin",
       emailPattern: "admin+{{n}}@test.local",
       user: { role: "admin" },
+      organization: { slug: "acme", name: "Acme", role: "owner" },
     },
     editor: {
       label: "Editor",
       emailPattern: "editor+{{n}}@test.local",
       user: { role: "editor" },
+      organization: { slug: "acme", name: "Acme", role: "member" },
     },
     viewer: {
       label: "Viewer",
@@ -39,6 +42,7 @@ export const devtoolsPlugin = devtools({
       options: ["admin", "editor", "viewer"],
     },
   ],
+  switchToAnyUser: true,
 });
 
 export const authOptions = {
@@ -55,5 +59,5 @@ export const authOptions = {
       },
     },
   },
-  plugins: [devtoolsPlugin],
+  plugins: [organization(), devtoolsPlugin],
 };

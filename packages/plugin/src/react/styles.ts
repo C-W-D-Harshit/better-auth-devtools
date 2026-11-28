@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 
-export const styles: Record<string, CSSProperties> = {
+export const styles = {
   container: {
     position: "fixed",
     zIndex: 99999,
@@ -363,4 +363,29 @@ export const styles: Record<string, CSSProperties> = {
     alignItems: "center",
     gap: "14px",
   },
-};
+  summaryButtons: { display: "flex", gap: "12px" },
+  organizationRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: "8px",
+    marginTop: "8px",
+  },
+  scopeTabs: { display: "flex", gap: "4px", marginBottom: "8px" },
+  scopeTab: {
+    flex: 1,
+    background: "transparent",
+    color: "#b8b8c8",
+    border: "1px solid #3a3a5e",
+    borderRadius: "6px",
+    padding: "5px 8px",
+    cursor: "pointer",
+    fontSize: "11px",
+    fontFamily: "inherit",
+    touchAction: "manipulation",
+  },
+  scopeTabActive: {
+    background: "#2a2a3e",
+    color: "#fff",
+    border: "1px solid #5a6a9e",
+  },
+} satisfies Record<string, CSSProperties>;

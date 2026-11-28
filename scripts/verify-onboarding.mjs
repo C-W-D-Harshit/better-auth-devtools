@@ -14,6 +14,10 @@ const environment = {
   BETTER_AUTH_SECRET: "isolated-consumer-verification-secret-32-characters",
 };
 
+const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number);
+const betterAuthVersion =
+  nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 12) ? "1.7.28" : "1.6.23";
+
 function run(command, args, cwd) {
   execFileSync(command, args, { cwd, env: environment, stdio: "inherit" });
 }
@@ -24,7 +28,7 @@ try {
   assert.ok(tarballName, "pnpm pack did not create a tarball");
 
   writeFileSync(join(temporaryDirectory, "package.json"), JSON.stringify({ name: "onboarding-consumer", private: true, type: "module" }));
-  run("npm", ["install", "--no-audit", "--no-fund", join(temporaryDirectory, tarballName), "better-auth@1.6.23", "auth@1.6.23", "better-sqlite3@^12", "react@19", "react-dom@19"], temporaryDirectory);
+  run("npm", ["install", "--no-audit", "--no-fund", join(temporaryDirectory, tarballName), `better-auth@${betterAuthVersion}`, `auth@${betterAuthVersion}`, "better-sqlite3@^12", "react@19", "react-dom@19"], temporaryDirectory);
 
   writeFileSync(join(temporaryDirectory, "auth.mjs"), `
 import Database from "better-sqlite3";
