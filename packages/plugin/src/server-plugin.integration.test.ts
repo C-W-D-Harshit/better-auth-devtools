@@ -683,7 +683,7 @@ describe("devtools server plugin", () => {
     }
   });
 
-  it("reports a missing migration with a structured code", async () => {
+  it("reports a missing DevTools table before any request succeeds", async () => {
     const missingDatabase = new Database(":memory:");
     const missingAuth = betterAuth({
       baseURL: `${origin}${basePath}`,
@@ -692,13 +692,23 @@ describe("devtools server plugin", () => {
       plugins: [devtools({ enabled: true })],
     });
     try {
-      const response = await missingAuth.handler(
-        new Request(`${origin}${basePath}${ENDPOINTS.CONFIG}`),
-      );
-      expect(response.status).toBe(500);
-      await expect(response.json()).resolves.toMatchObject({
-        code: "MIGRATION_REQUIRED",
-      });
+      const outcome = await missingAuth
+        .handler(new Request(`${origin}${basePath}${ENDPOINTS.CONFIG}`))
+        .then(
+          async (response) => ({
+            status: response.status,
+            body: await response.json(),
+          }),
+          (error: unknown) => ({ startupError: String(error) }),
+        );
+      if ("startupError" in outcome) {
+        expect(outcome.startupError).toMatch(/devtoolsUser/);
+      } else {
+        expect(outcome).toMatchObject({
+          status: 500,
+          body: { code: "MIGRATION_REQUIRED" },
+        });
+      }
     } finally {
       missingDatabase.close();
     }

@@ -475,30 +475,33 @@ export const devtools = <
                   template: template as TTemplates[keyof TTemplates & string],
                   email,
                 })
-              : await ctx.context.internalAdapter.createUser({
-                  ...Object.fromEntries(
-                    Object.entries(template.user ?? {}).filter(
-                      ([key]) =>
-                        ![
-                          "id",
-                          "userId",
-                          "email",
-                          "createdAt",
-                          "updatedAt",
-                          "templateKey",
-                        ].includes(key),
+              : await ctx.context.internalAdapter.createUser(
+                  {
+                    ...Object.fromEntries(
+                      Object.entries(template.user ?? {}).filter(
+                        ([key]) =>
+                          ![
+                            "id",
+                            "userId",
+                            "email",
+                            "createdAt",
+                            "updatedAt",
+                            "templateKey",
+                          ].includes(key),
+                      ),
                     ),
-                  ),
-                  emailVerified:
-                    typeof template.user?.emailVerified === "boolean"
-                      ? template.user.emailVerified
-                      : true,
-                  name:
-                    typeof template.user?.name === "string"
-                      ? template.user.name
-                      : template.label,
-                  email,
-                });
+                    emailVerified:
+                      typeof template.user?.emailVerified === "boolean"
+                        ? template.user.emailVerified
+                        : true,
+                    name:
+                      typeof template.user?.name === "string"
+                        ? template.user.name
+                        : template.label,
+                    email,
+                  },
+                  { method: "devtools" },
+                );
 
             createdUserId = "userId" in result ? result.userId : result.id;
             const resultEmail =

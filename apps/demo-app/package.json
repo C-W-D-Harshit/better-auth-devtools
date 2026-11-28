@@ -13,7 +13,7 @@
     "test": "pnpm exec vitest run --passWithNoTests"
   },
   "dependencies": {
-    "better-auth": "^1.6.23",
+    "better-auth": "^1.7.28",
     "better-auth-devtools": "workspace:*",
     "better-sqlite3": "^12.0.0",
     "next": "^15.5.20",
