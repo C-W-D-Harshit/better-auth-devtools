@@ -219,7 +219,7 @@ describe("BetterAuthDevtools", () => {
 
   it("sends only changed fields, validates clearing, and preserves drafts on refresh", async () => {
     const onSessionChange = vi.fn();
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
       if (url.endsWith(ENDPOINTS.CONFIG))
         return json({

@@ -7,9 +7,12 @@ describe("devtoolsClientPlugin", () => {
     const plugin = devtoolsClientPlugin();
     const calls: Array<{ path: string; options?: Record<string, unknown> }> =
       [];
-    const $fetch = async (path: string, options?: Record<string, unknown>) => {
+    const $fetch = async <TData>(
+      path: string,
+      options?: Record<string, unknown>,
+    ) => {
       calls.push({ path, options });
-      return { ok: true };
+      return { ok: true } as TData;
     };
 
     expect(plugin.pathMethods).toMatchObject({

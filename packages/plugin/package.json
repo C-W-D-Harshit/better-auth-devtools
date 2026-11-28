@@ -44,7 +44,7 @@
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
     "dev": "tsc --watch",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.type-tests.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.type-tests.json && tsc -p tsconfig.tests.json",
     "lint": "eslint src --max-warnings=0",
     "test": "pnpm exec vitest run"
   },
@@ -86,6 +86,6 @@
     "node": ">=20"
   },
   "dependencies": {
-    "zod": "^4.3.6"
+    "zod": "^4.6.7"
   }
 }
