@@ -4,6 +4,8 @@ import type {
   DevtoolsOrganizationTemplate,
 } from "./types.js";
 
+const PAGE_SIZE = 100;
+
 interface OrganizationRow {
   id: string;
   name: string;
@@ -78,10 +80,17 @@ export async function listMemberships(
   adapter: DBAdapter,
   userId: string,
 ): Promise<DevtoolsOrganizationMembership[]> {
-  const members = await adapter.findMany<MemberRow>({
-    model: "member",
-    where: [{ field: "userId", value: userId }],
-  });
+  const members: MemberRow[] = [];
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const page = await adapter.findMany<MemberRow>({
+      model: "member",
+      where: [{ field: "userId", value: userId }],
+      limit: PAGE_SIZE,
+      offset,
+    });
+    members.push(...page);
+    if (page.length < PAGE_SIZE) break;
+  }
   if (members.length === 0) return [];
   const organizations = await adapter.findMany<OrganizationRow>({
     model: "organization",
@@ -92,6 +101,7 @@ export async function listMemberships(
         value: members.map((member) => member.organizationId),
       },
     ],
+    limit: members.length,
   });
   const byId = new Map(organizations.map((org) => [org.id, org]));
   return members.flatMap((member) => {

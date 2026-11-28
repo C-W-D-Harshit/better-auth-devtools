@@ -64,6 +64,41 @@ describe("organization templates", () => {
     ).resolves.toMatchObject({ slug: "acme" });
   });
 
+  it("lists every membership beyond the adapter's default page size", async () => {
+    const app = await createTestAuth(organizationOptions);
+    const { user } = await app.json<CreateUserResponse>(
+      app.post(ENDPOINTS.CREATE_USER, { template: "solo" }),
+    );
+    const { adapter } = await app.auth.$context;
+    for (let index = 0; index < 101; index++) {
+      const org = await adapter.create<
+        { name: string; slug: string; createdAt: Date },
+        { id: string }
+      >({
+        model: "organization",
+        data: {
+          name: `Org ${index}`,
+          slug: `org-${index}`,
+          createdAt: new Date(),
+        },
+      });
+      await adapter.create({
+        model: "member",
+        data: {
+          organizationId: org.id,
+          userId: user.userId,
+          role: "member",
+          createdAt: new Date(),
+        },
+      });
+    }
+    await app.post(ENDPOINTS.LOGIN, { userId: user.userId });
+
+    const session = await app.json<SessionResponse>(app.get(ENDPOINTS.SESSION));
+
+    expect(session.organizations).toHaveLength(101);
+  });
+
   it("leaves organizations when a managed user is deleted", async () => {
     const app = await createTestAuth(organizationOptions);
     const { user } = await app.json<CreateUserResponse>(
