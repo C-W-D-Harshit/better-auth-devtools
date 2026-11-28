@@ -93,7 +93,7 @@ assert.equal(signup.body.user.role, "viewer");
 process.env.NODE_ENV = "production";
 const disabled = await request("better-auth-devtools/config");
 assert.equal(disabled.status, 403);
-console.log(`Packed consumer on Better Auth ${betterAuthVersion}: CLI migration, persona creation and switching, normal session, signup role, and production guard passed.`);
+console.log("Packed consumer: CLI migration, persona creation and switching, normal session, signup role, and production guard passed.");
 `);
   run("node", ["verify.mjs"], temporaryDirectory);
 } finally {
