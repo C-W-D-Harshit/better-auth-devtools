@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"
 
 jobs:
   quality:
@@ -34,3 +36,25 @@ jobs:
       - run: pnpm onboarding:verify
       - run: pnpm schema:check
       - run: pnpm package:audit
+
+  better-auth-versions:
+    name: Better Auth ${{ matrix.better-auth }}
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.better-auth == 'beta' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        better-auth: ["1.6.13", "latest", "beta"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter better-auth-devtools add -D better-auth@${{ matrix.better-auth }}
+      - run: pnpm --filter better-auth-devtools test

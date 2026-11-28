@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const packageDirectory = join(root, "packages", "plugin");
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "better-auth-devtools-"));
-const betterAuthVersion = process.env.BETTER_AUTH_SMOKE_VERSION ?? "^1.6.23";
+const betterAuthVersion = process.env.BETTER_AUTH_SMOKE_VERSION ?? "^1.7.28";
 
 try {
   execFileSync(

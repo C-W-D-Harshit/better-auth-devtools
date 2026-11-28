@@ -5,7 +5,7 @@ This guide is for a coding agent working inside the consumer application's repos
 ## Inspect first
 
 1. Read applicable `AGENTS.md` and repository instructions.
-2. Identify the app workspace, package manager, Node/Better Auth/React versions, framework, auth route, existing server auth configuration, client setup, adapter, schema migration command, database target, and auth base path. The package requires Node 20+, Better Auth `>=1.6.11 <2`, React/React DOM 18+.
+2. Identify the app workspace, package manager, Node/Better Auth/React versions, framework, auth route, existing server auth configuration, client setup, adapter, schema migration command, database target, and auth base path. The package requires Node 20+, Better Auth `>=1.6.13 <2`, React/React DOM 18+.
 3. Read the existing user model, required custom fields, plugins, callbacks, session options, and route handlers. Look for a development-only mount point and existing test practices.
 4. Inspect the current diff. Preserve unrelated changes.
 
