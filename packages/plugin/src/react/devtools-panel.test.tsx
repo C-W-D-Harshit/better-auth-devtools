@@ -452,4 +452,110 @@ describe("BetterAuthDevtools", () => {
     const { container } = render(<BetterAuthDevtools />);
     await waitFor(() => expect(container.childElementCount).toBe(0));
   });
+
+  it("switches organizations and expires the session without reloading", async () => {
+    let expired = false;
+    const onSessionChange = vi.fn();
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith(ENDPOINTS.CONFIG))
+        return json({
+          ...config,
+          capabilities: {
+            ...config.capabilities,
+            organizations: true,
+            expireSession: true,
+          },
+        });
+      if (url.endsWith(ENDPOINTS.SESSION))
+        return json(
+          expired
+            ? { session: null }
+            : {
+                session: {
+                  userId: managed.userId,
+                  email: managed.email,
+                  fields: {},
+                },
+                managedUser: managed,
+                organizations: [
+                  { id: "org-a", name: "Acme", slug: "acme", role: "owner" },
+                  { id: "org-b", name: "Beta", slug: "beta", role: "member" },
+                ],
+                activeOrganizationId: "org-a",
+              },
+        );
+      if (url.endsWith("/organization/set-active"))
+        return json({ id: "org-b" });
+      if (url.endsWith(ENDPOINTS.EXPIRE_SESSION)) {
+        expired = true;
+        return json({ success: true });
+      }
+      return basicFetch(input);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <BetterAuthDevtools
+        reloadOnSessionChange={false}
+        onSessionChange={onSessionChange}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Auth DevTools" }),
+    );
+
+    const picker = await screen.findByLabelText("Organization");
+    expect((picker as HTMLSelectElement).value).toBe("org-a");
+    await user.selectOptions(picker, "org-b");
+    await waitFor(() =>
+      expect(onSessionChange).toHaveBeenCalledWith("organization"),
+    );
+    const setActive = fetchMock.mock.calls.find(([input]) =>
+      String(input).endsWith("/organization/set-active"),
+    );
+    expect(JSON.parse(String(setActive?.[1]?.body))).toEqual({
+      organizationId: "org-b",
+    });
+
+    onSessionChange.mockClear();
+    await user.click(screen.getByRole("button", { name: "Expire" }));
+    expect(await screen.findByText("Signed out")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toMatch(/Session expired/);
+    expect(onSessionChange).not.toHaveBeenCalled();
+  });
+
+  it("lists every user when the server allows switching to any user", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith(ENDPOINTS.CONFIG))
+        return json({
+          ...config,
+          capabilities: { ...config.capabilities, switchToAnyUser: true },
+        });
+      if (url.includes(ENDPOINTS.SEARCH_ALL_USERS))
+        return json({
+          users: [
+            { userId: "real-1", email: "real@example.com", label: "Real" },
+          ],
+          hasMore: false,
+          nextCursor: null,
+        });
+      return basicFetch(input);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<BetterAuthDevtools />);
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Auth DevTools" }),
+    );
+
+    await user.click(await screen.findByRole("button", { name: "All users" }));
+
+    expect(await screen.findByText("real@example.com")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Switch" })).toBeTruthy();
+    expect(
+      screen.queryByLabelText("More actions for real@example.com"),
+    ).toBeNull();
+  });
 });

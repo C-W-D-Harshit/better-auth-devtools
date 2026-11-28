@@ -10,8 +10,14 @@ import {
   useState,
 } from "react";
 import { ENDPOINTS } from "../endpoints.js";
-import type { DevtoolsPublicConfig, SearchUsersResponse } from "../payloads.js";
 import type {
+  DevtoolsPublicConfig,
+  SearchAllUsersResponse,
+  SearchUsersResponse,
+  SessionResponse,
+} from "../payloads.js";
+import type {
+  DevtoolsOrganizationMembership,
   DevtoolsPanelFieldConfig,
   DevtoolsSessionView,
   ManagedTestUserRecord,
@@ -21,7 +27,6 @@ import { styles } from "./styles.js";
 
 const EMPTY_TEMPLATES: string[] = [];
 const EMPTY_EDITABLE_FIELDS: DevtoolsPanelFieldConfig[] = [];
-const production = process.env.NODE_ENV === "production";
 
 type Action =
   | "create"
@@ -30,8 +35,26 @@ type Action =
   | "delete"
   | "edit"
   | "sign-out"
+  | "expire"
+  | "organization"
   | null;
-type SessionChange = "switch" | "edit" | "delete" | "sign-out";
+type SessionChange = "switch" | "edit" | "delete" | "sign-out" | "organization";
+type UserScope = "managed" | "all";
+interface UserRow {
+  userId: string;
+  label: string;
+  email: string;
+  managed: ManagedTestUserRecord | null;
+}
+interface UserPage {
+  rows: UserRow[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+interface Organizations {
+  memberships: DevtoolsOrganizationMembership[];
+  activeId: string | null;
+}
 interface RequestFailure {
   code: string;
   message: string;
@@ -87,7 +110,12 @@ function discoveryMessage(error: RequestFailure, endpoint: string) {
   return `Could not load DevTools at ${endpoint}. ${error.message}`;
 }
 
-export function BetterAuthDevtools({
+export function BetterAuthDevtools(props: BetterAuthDevtoolsProps) {
+  if (process.env.NODE_ENV === "production") return null;
+  return <DevtoolsPanel {...props} />;
+}
+
+export function DevtoolsPanel({
   enabled: enabledProp,
   basePath = "/api/auth",
   templates = EMPTY_TEMPLATES,
@@ -116,7 +144,7 @@ export function BetterAuthDevtools({
     loading: true,
     error: null,
   });
-  const [users, setUsers] = useState<Resource<SearchUsersResponse>>({
+  const [users, setUsers] = useState<Resource<UserPage>>({
     data: null,
     loading: false,
     error: null,
@@ -129,6 +157,10 @@ export function BetterAuthDevtools({
   const [managedUser, setManagedUser] = useState<ManagedTestUserRecord | null>(
     null,
   );
+  const [organizations, setOrganizations] = useState<Organizations | null>(
+    null,
+  );
+  const [scope, setScope] = useState<UserScope>("managed");
   const [action, setAction] = useState<Action>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -211,7 +243,7 @@ export function BetterAuthDevtools({
   }, [isOpen, storageKey]);
 
   useEffect(() => {
-    if (production || enabledProp === false) return;
+    if (enabledProp === false) return;
     const sequenceState = sequence.current;
     const number = ++sequenceState.config;
     setConfig((previous) => ({ ...previous, loading: true, error: null }));
@@ -272,14 +304,30 @@ export function BetterAuthDevtools({
       if (query.trim()) params.set("query", query.trim());
       if (cursor) params.set("cursor", cursor);
       try {
-        const page = await request<SearchUsersResponse>(
-          `${ENDPOINTS.SEARCH_USERS}?${params}`,
-        );
+        const page: UserPage =
+          scope === "all"
+            ? await request<SearchAllUsersResponse>(
+                `${ENDPOINTS.SEARCH_ALL_USERS}?${params}`,
+              ).then(({ users, ...rest }) => ({
+                ...rest,
+                rows: users.map((user) => ({ ...user, managed: null })),
+              }))
+            : await request<SearchUsersResponse>(
+                `${ENDPOINTS.SEARCH_USERS}?${params}`,
+              ).then(({ users, ...rest }) => ({
+                ...rest,
+                rows: users.map((user) => ({
+                  userId: user.userId,
+                  label: user.label,
+                  email: user.email,
+                  managed: user,
+                })),
+              }));
         if (number !== sequence.current.users) return;
         setUsers((previous) => ({
           data:
             cursor && previous.data
-              ? { ...page, users: [...previous.data.users, ...page.users] }
+              ? { ...page, rows: [...previous.data.rows, ...page.rows] }
               : page,
           loading: false,
           error: null,
@@ -293,20 +341,25 @@ export function BetterAuthDevtools({
           }));
       }
     },
-    [request],
+    [request, scope],
   );
 
   const loadSession = useCallback(async () => {
     const number = ++sequence.current.session;
     setSession((previous) => ({ ...previous, loading: true, error: null }));
     try {
-      const data = await request<{
-        session: DevtoolsSessionView | null;
-        managedUser?: ManagedTestUserRecord | null;
-      }>(ENDPOINTS.SESSION);
+      const data = await request<SessionResponse>(ENDPOINTS.SESSION);
       if (number !== sequence.current.session) return;
       setSession({ data: data.session, loading: false, error: null });
       setManagedUser(data.managedUser ?? null);
+      setOrganizations(
+        data.organizations
+          ? {
+              memberships: data.organizations,
+              activeId: data.activeOrganizationId ?? null,
+            }
+          : null,
+      );
     } catch (error) {
       if (number === sequence.current.session)
         setSession({ data: null, loading: false, error: failure(error) });
@@ -415,20 +468,20 @@ export function BetterAuthDevtools({
     }
   };
 
-  const switchTo = async (user: ManagedTestUserRecord) => {
+  const switchTo = async (user: Pick<UserRow, "userId" | "email">) => {
     if (session.data?.userId === user.userId) {
       setNotice(`${user.email} is already active.`);
       return;
     }
     if (!discardIfDirty()) return;
     await run("switch", async () => {
-      const data = await post<{ session: DevtoolsSessionView }>(
-        ENDPOINTS.LOGIN,
-        { userId: user.userId },
-      );
+      const data = await post<{
+        session: DevtoolsSessionView;
+        managedUser?: ManagedTestUserRecord;
+      }>(ENDPOINTS.LOGIN, { userId: user.userId });
       sequence.current.session += 1;
       setSession({ data: data.session, loading: false, error: null });
-      setManagedUser(user);
+      setManagedUser(data.managedUser ?? null);
       setCreatedToRetry(null);
       setNotice(`Switched to ${user.email}.`);
       await syncHost("switch", `Switched to ${user.email}.`);
@@ -476,6 +529,27 @@ export function BetterAuthDevtools({
       setManagedUser(null);
       setNotice("Signed out.");
       await syncHost("sign-out", "Signed out.");
+    });
+  };
+  const expireSession = async () => {
+    await run("expire", async () => {
+      await post<{ success: true }>(ENDPOINTS.EXPIRE_SESSION, {});
+      await loadSession();
+      setNotice(
+        "Session expired on the server. The page keeps its current state until its next auth request.",
+      );
+    });
+  };
+  const setActiveOrganization = async (organizationId: string) => {
+    if (!discardIfDirty()) return;
+    await run("organization", async () => {
+      await post("/organization/set-active", { organizationId });
+      const name =
+        organizations?.memberships.find((org) => org.id === organizationId)
+          ?.name ?? "organization";
+      await loadSession();
+      setNotice(`Switched to ${name}.`);
+      await syncHost("organization", `Switched to ${name}.`);
     });
   };
   const deleteUser = async (user: ManagedTestUserRecord) => {
@@ -535,11 +609,7 @@ export function BetterAuthDevtools({
     });
   };
 
-  if (
-    production ||
-    enabledProp === false ||
-    config.error?.code === "FEATURE_DISABLED"
-  )
+  if (enabledProp === false || config.error?.code === "FEATURE_DISABLED")
     return null;
   const positionStyle = {
     "bottom-right": { bottom: "16px", right: "16px" },
@@ -634,20 +704,61 @@ export function BetterAuthDevtools({
                     <div style={styles.userEmail}>
                       {session.data.email ?? session.data.userId}
                     </div>
+                    {organizations?.memberships.length ? (
+                      <div style={styles.organizationRow}>
+                        <label
+                          htmlFor={`${id}-organization`}
+                          style={styles.editFieldLabel}
+                        >
+                          Organization
+                        </label>
+                        <select
+                          id={`${id}-organization`}
+                          value={organizations.activeId ?? ""}
+                          onChange={(event) =>
+                            void setActiveOrganization(event.target.value)
+                          }
+                          disabled={Boolean(action)}
+                          style={styles.editInput}
+                        >
+                          {organizations.activeId ? null : (
+                            <option value="">None active</option>
+                          )}
+                          {organizations.memberships.map((org) => (
+                            <option key={org.id} value={org.id}>
+                              {org.name} · {org.role}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : null}
                     <div style={styles.summaryActions}>
                       {managedUser ? (
                         <span style={styles.activeBadge}>Managed · active</span>
                       ) : (
                         <span style={styles.muted}>Current user</span>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => void signOut()}
-                        disabled={Boolean(action)}
-                        style={styles.refreshButton}
-                      >
-                        {action === "sign-out" ? "Signing out…" : "Sign out"}
-                      </button>
+                      <div style={styles.summaryButtons}>
+                        {config.data.capabilities.expireSession ? (
+                          <button
+                            type="button"
+                            onClick={() => void expireSession()}
+                            disabled={Boolean(action)}
+                            style={styles.refreshButton}
+                            title="Expire the session on the server without reloading the page"
+                          >
+                            {action === "expire" ? "Expiring…" : "Expire"}
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => void signOut()}
+                          disabled={Boolean(action)}
+                          style={styles.refreshButton}
+                        >
+                          {action === "sign-out" ? "Signing out…" : "Sign out"}
+                        </button>
+                      </div>
                     </div>
                   </>
                 ) : (
@@ -679,7 +790,9 @@ export function BetterAuthDevtools({
               ) : null}
               <div style={styles.section}>
                 <div style={styles.sectionTitle}>
-                  <h3 style={styles.sectionHeading}>Managed users</h3>
+                  <h3 style={styles.sectionHeading}>
+                    {scope === "all" ? "All users" : "Managed users"}
+                  </h3>
                   <button
                     type="button"
                     aria-label="Refresh managed users"
@@ -690,14 +803,42 @@ export function BetterAuthDevtools({
                     Refresh
                   </button>
                 </div>
+                {config.data.capabilities.switchToAnyUser ? (
+                  <div
+                    role="group"
+                    aria-label="User list"
+                    style={styles.scopeTabs}
+                  >
+                    {(["managed", "all"] as const).map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        aria-pressed={scope === option}
+                        onClick={() => setScope(option)}
+                        style={{
+                          ...styles.scopeTab,
+                          ...(scope === option ? styles.scopeTabActive : {}),
+                        }}
+                      >
+                        {option === "all" ? "All users" : "Managed"}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
                 <label htmlFor={`${id}-search`} style={styles.srOnly}>
-                  Search managed users
+                  {scope === "all"
+                    ? "Search all users"
+                    : "Search managed users"}
                 </label>
                 <input
                   id={`${id}-search`}
                   type="search"
                   autoComplete="off"
-                  placeholder="Search name, email, template…"
+                  placeholder={
+                    scope === "all"
+                      ? "Search name or email…"
+                      : "Search name, email, template…"
+                  }
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   style={styles.searchInput}
@@ -717,17 +858,19 @@ export function BetterAuthDevtools({
                     </button>
                   </div>
                 ) : null}
-                {users.data?.users.length === 0 && !users.loading ? (
+                {users.data?.rows.length === 0 && !users.loading ? (
                   <div style={styles.muted}>
                     {search.trim()
                       ? "No search results."
-                      : "No managed users yet. Create one below."}
+                      : scope === "all"
+                        ? "No users yet."
+                        : "No managed users yet. Create one below."}
                   </div>
                 ) : null}
-                {users.data?.users.length ? (
+                {users.data?.rows.length ? (
                   <div style={styles.userList}>
-                    {users.data.users.map((user) => (
-                      <div key={user.id} style={styles.userRow}>
+                    {users.data.rows.map((user) => (
+                      <div key={user.userId} style={styles.userRow}>
                         <div style={styles.userInfo}>
                           <div style={styles.userLabel}>
                             {user.label}{" "}
@@ -756,23 +899,25 @@ export function BetterAuthDevtools({
                               ? "Current"
                               : "Switch"}
                         </button>
-                        <details style={styles.rowDetails}>
-                          <summary
-                            aria-label={`More actions for ${user.email}`}
-                            style={styles.rowMore}
-                          >
-                            ⋯
-                          </summary>
-                          <button
-                            type="button"
-                            onClick={() => setPendingDeletion(user)}
-                            disabled={Boolean(action)}
-                            style={styles.deleteButton}
-                            aria-label={`Delete ${user.email}`}
-                          >
-                            Delete user
-                          </button>
-                        </details>
+                        {user.managed ? (
+                          <details style={styles.rowDetails}>
+                            <summary
+                              aria-label={`More actions for ${user.email}`}
+                              style={styles.rowMore}
+                            >
+                              ⋯
+                            </summary>
+                            <button
+                              type="button"
+                              onClick={() => setPendingDeletion(user.managed)}
+                              disabled={Boolean(action)}
+                              style={styles.deleteButton}
+                              aria-label={`Delete ${user.email}`}
+                            >
+                              Delete user
+                            </button>
+                          </details>
+                        ) : null}
                       </div>
                     ))}
                   </div>
