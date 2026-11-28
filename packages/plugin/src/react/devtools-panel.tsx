@@ -23,6 +23,7 @@ import type {
   ManagedTestUserRecord,
 } from "../types.js";
 import { changedFields, fieldValue, type DraftValue } from "./edit-fields.js";
+import type { BetterAuthDevtoolsProps, SessionChange } from "./props.js";
 import { styles } from "./styles.js";
 
 const EMPTY_TEMPLATES: string[] = [];
@@ -38,7 +39,6 @@ type Action =
   | "expire"
   | "organization"
   | null;
-type SessionChange = "switch" | "edit" | "delete" | "sign-out" | "organization";
 type UserScope = "managed" | "all";
 interface UserRow {
   userId: string;
@@ -67,22 +67,6 @@ interface Resource<T> {
   error: RequestFailure | null;
 }
 
-export interface BetterAuthDevtoolsProps {
-  enabled?: boolean;
-  basePath?: string;
-  templates?: string[];
-  editableFields?: DevtoolsPanelFieldConfig[];
-  defaultOpen?: boolean;
-  position?: "bottom-right" | "bottom-left" | "top-right" | "top-left";
-  triggerLabel?: string;
-  /** Reload the host after auth changes. Defaults to true. When false, supply onSessionChange. */
-  reloadOnSessionChange?: boolean;
-  /** Refresh the host auth client when reloadOnSessionChange is false. */
-  onSessionChange?: (action: SessionChange) => void | Promise<void>;
-  /** Override the tab-scoped open-state key for apps sharing one auth path. */
-  persistenceKey?: string;
-}
-
 function failure(error: unknown): RequestFailure {
   if (
     error &&
@@ -109,6 +93,8 @@ function discoveryMessage(error: RequestFailure, endpoint: string) {
   if (error.status === 0) return `${error.message} Requested ${endpoint}.`;
   return `Could not load DevTools at ${endpoint}. ${error.message}`;
 }
+
+export type { BetterAuthDevtoolsProps };
 
 export function BetterAuthDevtools(props: BetterAuthDevtoolsProps) {
   if (process.env.NODE_ENV === "production") return null;
@@ -418,6 +404,7 @@ export function DevtoolsPanel({
       if (reloadOnSessionChange === false && onSessionChange) {
         try {
           await onSessionChange(kind);
+          if (kind === "switch") await loadSession();
           return;
         } catch {
           /* A reload is still required to synchronize the host. */
@@ -430,7 +417,7 @@ export function DevtoolsPanel({
       }
       window.location.reload();
     },
-    [flashKey, onSessionChange, reloadOnSessionChange],
+    [flashKey, loadSession, onSessionChange, reloadOnSessionChange],
   );
   const discardIfDirty = () => {
     if (!isDirty || !session.data) return true;
@@ -820,6 +807,7 @@ export function DevtoolsPanel({
                         type="button"
                         aria-pressed={scope === option}
                         onClick={() => changeScope(option)}
+                        disabled={Boolean(action)}
                         style={{
                           ...styles.scopeTab,
                           ...(scope === option ? styles.scopeTabActive : {}),

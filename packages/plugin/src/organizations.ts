@@ -29,17 +29,22 @@ export async function joinTemplateOrganization(
 ) {
   const organization =
     (await findOrganizationBySlug(adapter, template.slug)) ??
-    (await adapter.create<
-      { name: string; slug: string; createdAt: Date },
-      OrganizationRow
-    >({
-      model: "organization",
-      data: {
-        name: template.name ?? template.slug,
-        slug: template.slug,
-        createdAt: new Date(),
-      },
-    }));
+    (await adapter
+      .create<{ name: string; slug: string; createdAt: Date }, OrganizationRow>(
+        {
+          model: "organization",
+          data: {
+            name: template.name ?? template.slug,
+            slug: template.slug,
+            createdAt: new Date(),
+          },
+        },
+      )
+      .catch(async (error: unknown) => {
+        const concurrent = await findOrganizationBySlug(adapter, template.slug);
+        if (concurrent) return concurrent;
+        throw error;
+      }));
   await adapter.create({
     model: "member",
     data: {
@@ -53,10 +58,20 @@ export async function joinTemplateOrganization(
 
 export async function templateOrganizationId(
   adapter: DBAdapter,
+  userId: string,
   template: DevtoolsOrganizationTemplate | undefined,
 ) {
   if (!template) return undefined;
-  return (await findOrganizationBySlug(adapter, template.slug))?.id;
+  const organization = await findOrganizationBySlug(adapter, template.slug);
+  if (!organization) return undefined;
+  const membership = await adapter.count({
+    model: "member",
+    where: [
+      { field: "organizationId", value: organization.id },
+      { field: "userId", value: userId },
+    ],
+  });
+  return membership > 0 ? organization.id : undefined;
 }
 
 export async function listMemberships(
@@ -66,7 +81,6 @@ export async function listMemberships(
   const members = await adapter.findMany<MemberRow>({
     model: "member",
     where: [{ field: "userId", value: userId }],
-    limit: 50,
   });
   if (members.length === 0) return [];
   const organizations = await adapter.findMany<OrganizationRow>({

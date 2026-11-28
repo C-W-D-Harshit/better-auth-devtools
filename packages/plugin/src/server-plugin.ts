@@ -8,6 +8,7 @@ import {
   originCheckMiddleware,
 } from "better-auth/api";
 import {
+  createSessionStore,
   deleteSessionCookie,
   expireCookie,
   setSessionCookie,
@@ -706,6 +707,7 @@ export const devtools = <
               managedUser && ctx.context.hasPlugin("organization")
                 ? await templateOrganizationId(
                     ctx.context.adapter,
+                    userId,
                     templates[managedUser.templateKey]?.organization,
                   )
                 : undefined;
@@ -821,7 +823,14 @@ export const devtools = <
             current.session.token,
             { expiresAt: new Date(Date.now() - 1_000) },
           );
-          expireCookie(ctx, ctx.context.authCookies.sessionData);
+          const { sessionData } = ctx.context.authCookies;
+          expireCookie(ctx, sessionData);
+          const sessionStore = createSessionStore(
+            sessionData.name,
+            sessionData.attributes,
+            ctx,
+          );
+          sessionStore.setCookies(sessionStore.clean());
           return ctx.json({ success: true as const });
         },
       ),

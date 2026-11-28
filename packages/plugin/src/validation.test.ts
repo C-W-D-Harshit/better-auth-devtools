@@ -13,10 +13,9 @@ describe("validation", () => {
 
   it("separates allowed and disallowed patch keys", () => {
     expect(
-      filterAllowedPatchKeys(
-        { role: "admin", token: "secret" },
-        [{ key: "role", label: "Role" }]
-      )
+      filterAllowedPatchKeys({ role: "admin", token: "secret" }, [
+        { key: "role", label: "Role" },
+      ]),
     ).toEqual({ allowed: { role: "admin" }, disallowed: ["token"] });
   });
 });

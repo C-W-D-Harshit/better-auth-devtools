@@ -34,7 +34,8 @@ jobs:
       - run: pnpm package:check
       - run: pnpm package:smoke:min
       - run: pnpm onboarding:verify
-      - run: pnpm schema:check
+      - if: matrix.node-version == 22
+        run: pnpm schema:check
       - run: pnpm package:audit
 
   better-auth-versions:

@@ -512,13 +512,22 @@ describe("devtools server plugin", () => {
   it("expires the server session while the browser keeps its cookie", async () => {
     const app = await createTestAuth({
       session: { cookieCache: { enabled: true } },
-      plugins: [devtools({ enabled: true })],
+      user: { additionalFields: { bio: { type: "string", required: false } } },
+      plugins: [
+        devtools({
+          enabled: true,
+          templates: {
+            user: { label: "Long bio", user: { bio: "x".repeat(6_000) } },
+          },
+        }),
+      ],
     });
     const { user } = await app.json<CreateUserResponse>(
       app.post(ENDPOINTS.CREATE_USER, { template: "user" }),
     );
     await app.post(ENDPOINTS.LOGIN, { userId: user.userId });
     expect(await app.json(app.get("/get-session"))).not.toBeNull();
+    expect([...app.cookies.keys()]).toContain("better-auth.session_data.0");
 
     const expired = await app.post(ENDPOINTS.EXPIRE_SESSION, {});
 

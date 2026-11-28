@@ -137,15 +137,15 @@ export interface DevtoolsPluginConfig<
   /** Runs before Better Auth removes a managed user, its accounts, and sessions. */
   beforeDeleteManagedUser?: (args: DeleteManagedUserArgs) => Promise<void>;
   /** Optional override for applications that need a custom session view. */
-  getSessionView?: (args: GetSessionViewArgs) => Promise<
-    DevtoolsSessionView<TFields, TEditableKey>
-  >;
+  getSessionView?: (
+    args: GetSessionViewArgs,
+  ) => Promise<DevtoolsSessionView<TFields, TEditableKey>>;
   /**
    * Optional override for editing. Without it, allowed fields are written to
    * the Better Auth user model.
    */
   patchSession?: (
-    args: PatchSessionArgs<TFields, TEditableKey>
+    args: PatchSessionArgs<TFields, TEditableKey>,
   ) => Promise<DevtoolsSessionView<TFields, TEditableKey>>;
   /**
    * Explicit development opt-in. `DEV_AUTH_ENABLED=true` is the environment
@@ -176,12 +176,14 @@ export type InferDevtoolsTemplateKey<
 
 export type InferDevtoolsSessionFields<
   TConfig extends DevtoolsPluginConfig<any, any, any>,
-> = TConfig extends DevtoolsPluginConfig<any, infer TFields, any>
-  ? TFields
-  : never;
+> =
+  TConfig extends DevtoolsPluginConfig<any, infer TFields, any>
+    ? TFields
+    : never;
 
 export type InferDevtoolsEditableKey<
   TConfig extends DevtoolsPluginConfig<any, any, any>,
-> = TConfig extends DevtoolsPluginConfig<any, any, infer TEditableKey>
-  ? TEditableKey
-  : never;
+> =
+  TConfig extends DevtoolsPluginConfig<any, any, infer TEditableKey>
+    ? TEditableKey
+    : never;

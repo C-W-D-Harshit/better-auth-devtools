@@ -1,5 +1,5 @@
 export function isDevtoolsEnabled(
-  configured?: boolean | (() => boolean)
+  configured?: boolean | (() => boolean),
 ): boolean {
   if (process.env.NODE_ENV === "production") {
     return false;

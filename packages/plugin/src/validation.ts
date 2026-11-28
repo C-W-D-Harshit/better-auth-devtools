@@ -15,7 +15,7 @@ export function filterAllowedPatchKeys<
   TEditableKey extends keyof TFields & string,
 >(
   patch: Record<string, unknown>,
-  editableFields: EditableFieldConfig<TEditableKey>[]
+  editableFields: EditableFieldConfig<TEditableKey>[],
 ): {
   allowed: DevtoolsSessionPatch<TFields, TEditableKey>;
   disallowed: string[];

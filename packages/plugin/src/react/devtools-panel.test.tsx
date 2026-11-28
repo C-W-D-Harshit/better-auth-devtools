@@ -570,4 +570,65 @@ describe("BetterAuthDevtools", () => {
       screen.queryByLabelText("More actions for real@example.com"),
     ).toBeNull();
   });
+
+  it("reloads organizations after switching users without a page reload", async () => {
+    let active = "user-1";
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith(ENDPOINTS.CONFIG))
+        return json({
+          ...config,
+          capabilities: { ...config.capabilities, organizations: true },
+        });
+      if (url.includes(ENDPOINTS.SEARCH_USERS))
+        return json({
+          users: [
+            managed,
+            {
+              ...managed,
+              id: "record-2",
+              userId: "user-2",
+              email: "beta@test.local",
+            },
+          ],
+          hasMore: false,
+          nextCursor: null,
+        });
+      if (url.endsWith(ENDPOINTS.LOGIN)) {
+        active = "user-2";
+        return json({ session: { userId: "user-2", fields: {} } });
+      }
+      if (url.endsWith(ENDPOINTS.SESSION))
+        return json({
+          session: { userId: active, fields: {} },
+          organizations: [
+            active === "user-1"
+              ? { id: "org-a", name: "Acme", slug: "acme", role: "owner" }
+              : { id: "org-b", name: "Beta", slug: "beta", role: "member" },
+          ],
+          activeOrganizationId: active === "user-1" ? "org-a" : "org-b",
+        });
+      return basicFetch(input);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <BetterAuthDevtools
+        reloadOnSessionChange={false}
+        onSessionChange={vi.fn()}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Auth DevTools" }),
+    );
+    expect(
+      await screen.findByRole("option", { name: "Acme · owner" }),
+    ).toBeTruthy();
+
+    await user.click(await screen.findByRole("button", { name: "Switch" }));
+
+    expect(
+      await screen.findByRole("option", { name: "Beta · member" }),
+    ).toBeTruthy();
+  });
 });

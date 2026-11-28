@@ -1,8 +1,6 @@
 import { createRoot } from "react-dom/client";
-import {
-  DevtoolsPanel,
-  type BetterAuthDevtoolsProps,
-} from "./react/devtools-panel.js";
+import { DevtoolsPanel } from "./react/devtools-panel.js";
+import type { BetterAuthDevtoolsProps } from "./react/props.js";
 
 export interface MountBetterAuthDevtoolsOptions extends BetterAuthDevtoolsProps {
   /** Defaults to `document.body`. */

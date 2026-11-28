@@ -174,18 +174,20 @@ DevTools creates the organization the first time a template uses its slug, and l
 import { test, expect } from "@playwright/test";
 import { signInAs } from "better-auth-devtools/playwright";
 
+const baseURL = "http://localhost:3000";
+
 test("admins see billing", async ({ page }) => {
-  await signInAs(page, { template: "admin" }, { baseURL: "http://localhost:3000" });
-  await page.goto("/billing");
+  await signInAs(page, { template: "admin" }, { baseURL });
+  await page.goto(`${baseURL}/billing`);
   await expect(page.getByRole("heading", { name: "Billing" })).toBeVisible();
 });
 ```
 
-It returns the session view and managed user record. Pass `basePath` if Better Auth is not served at `/api/auth`. Failed requests throw a `DevtoolsRequestError` with the server's `code`. Run the app with `NODE_ENV` other than `production`, because DevTools is disabled in production builds. For large suites, set `rateLimit: false` in the test environment.
+It returns the session view, plus the managed user record when the user is managed. With `switchToAnyUser: true`, a `userId` can name an unmanaged user, and `managedUser` is then absent. `signInAs` only sets cookies; `page.goto` still needs an absolute URL or Playwright's own `baseURL`. Pass `basePath` if Better Auth is not served at `/api/auth`. Failed requests throw a `DevtoolsRequestError` with the server's `code`. Run the app with `NODE_ENV` other than `production`, because DevTools is disabled in production builds. For large suites, set `rateLimit: false` in the test environment.
 
 ## Apps without React
 
-`mountBetterAuthDevtools` renders the same panel in a shadow root, with React bundled in. Call it once from a development-only entry point in Vue, Svelte, Solid, or plain JavaScript:
+`mountBetterAuthDevtools` renders the same panel in a shadow root, with React bundled in. Call it once from a development-only entry point in Vue, Svelte, Solid, or plain JavaScript. With Vite:
 
 ```ts
 if (import.meta.env.DEV) {
@@ -194,7 +196,7 @@ if (import.meta.env.DEV) {
 }
 ```
 
-It accepts the same options as `<BetterAuthDevtools />`, plus `target` (defaults to `document.body`), and returns a function that removes the panel. The bundle adds about 66 KB gzipped, so keep the import behind a development check.
+Without Vite, use your bundler's development flag, or load a separate development-only script that calls `mountBetterAuthDevtools()`. It accepts the same options as `<BetterAuthDevtools />`, plus `target` (defaults to `document.body`), and returns a function that removes the panel. The bundle adds about 66 KB gzipped, so keep the import behind a development check.
 
 ## Advanced configuration
 

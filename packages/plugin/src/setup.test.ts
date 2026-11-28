@@ -10,7 +10,7 @@ describe("setup helpers", () => {
         editableFields: [
           { key: "role", label: "Role", type: "select", options: [] },
         ],
-      })
+      }),
     ).toThrow('select field "role" requires options');
   });
 
@@ -39,7 +39,7 @@ describe("setup helpers", () => {
       createDevtoolsPanelProps(config, {
         basePath: "/custom/auth",
         triggerLabel: "DevTools",
-      })
+      }),
     ).toEqual({
       enabled: true,
       basePath: "/custom/auth",

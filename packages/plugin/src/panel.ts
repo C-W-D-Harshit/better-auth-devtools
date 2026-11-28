@@ -43,7 +43,7 @@ export function createDevtoolsPanelProps<
     DevtoolsPluginConfig<TTemplates, TFields, TEditableKey>,
     "templates" | "editableFields" | "enabled"
   >,
-  overrides: DevtoolsPanelConfig = {}
+  overrides: DevtoolsPanelConfig = {},
 ): DevtoolsPanelProps<keyof TTemplates & string, TEditableKey> {
   const editableFields = (config.editableFields ?? []).map((field) => ({
     key: field.key,
@@ -58,7 +58,9 @@ export function createDevtoolsPanelProps<
     defaultOpen: overrides.defaultOpen,
     position: overrides.position,
     triggerLabel: overrides.triggerLabel,
-    templates: Object.keys(config.templates ?? {}) as Array<keyof TTemplates & string>,
+    templates: Object.keys(config.templates ?? {}) as Array<
+      keyof TTemplates & string
+    >,
     editableFields,
   };
 }
