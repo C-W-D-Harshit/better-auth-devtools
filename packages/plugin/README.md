@@ -45,7 +45,7 @@ DevTools stores a record for each test user it creates. Run the schema command f
 | Prisma | Run `pnpm exec auth generate`, review the model changes, then run your Prisma migration. |
 | Drizzle | Run `pnpm exec auth generate`, review the schema changes, then run your Drizzle migration. |
 
-These commands assume `auth` is installed in the app. Otherwise, run a CLI version that matches your Better Auth version. For Better Auth 1.7.28, use `pnpm dlx auth@1.7.28 migrate` or `pnpm dlx auth@1.7.28 generate`. Other package managers have equivalents of `exec` and `dlx`. Add `--config path/to/your/auth.ts` if the CLI cannot find your auth config. Check the target database before migrating. Keep existing tables and data, and repeat this step when the plugin schema changes.
+These commands assume `auth` is installed in the app. Otherwise, run a CLI version that matches your Better Auth version. For Better Auth 1.7.28, use `pnpm dlx auth@1.7.28 migrate` or `pnpm dlx auth@1.7.28 generate`. The 1.7 CLI needs Node.js 22.12+. Other package managers have equivalents of `exec` and `dlx`. Add `--config path/to/your/auth.ts` if the CLI cannot find your auth config. Check the target database before migrating. Keep existing tables and data, and repeat this step when the plugin schema changes.
 
 If a required user field has no database default, give it a value in every relevant DevTools template. An ORM column alone does not register the field with Better Auth. The role example below shows how to configure one.
 

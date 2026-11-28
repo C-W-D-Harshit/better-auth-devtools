@@ -14,6 +14,10 @@ const environment = {
   BETTER_AUTH_SECRET: "isolated-consumer-verification-secret-32-characters",
 };
 
+const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number);
+const betterAuthVersion =
+  nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 12) ? "1.7.28" : "1.6.23";
+
 function run(command, args, cwd) {
   execFileSync(command, args, { cwd, env: environment, stdio: "inherit" });
 }
@@ -24,7 +28,7 @@ try {
   assert.ok(tarballName, "pnpm pack did not create a tarball");
 
   writeFileSync(join(temporaryDirectory, "package.json"), JSON.stringify({ name: "onboarding-consumer", private: true, type: "module" }));
-  run("npm", ["install", "--no-audit", "--no-fund", join(temporaryDirectory, tarballName), "better-auth@1.7.28", "auth@1.7.28", "better-sqlite3@^12", "react@19", "react-dom@19"], temporaryDirectory);
+  run("npm", ["install", "--no-audit", "--no-fund", join(temporaryDirectory, tarballName), `better-auth@${betterAuthVersion}`, `auth@${betterAuthVersion}`, "better-sqlite3@^12", "react@19", "react-dom@19"], temporaryDirectory);
 
   writeFileSync(join(temporaryDirectory, "auth.mjs"), `
 import Database from "better-sqlite3";
@@ -89,7 +93,7 @@ assert.equal(signup.body.user.role, "viewer");
 process.env.NODE_ENV = "production";
 const disabled = await request("better-auth-devtools/config");
 assert.equal(disabled.status, 403);
-console.log("Packed consumer: CLI migration, persona creation and switching, normal session, signup role, and production guard passed.");
+console.log(`Packed consumer on Better Auth ${betterAuthVersion}: CLI migration, persona creation and switching, normal session, signup role, and production guard passed.`);
 `);
   run("node", ["verify.mjs"], temporaryDirectory);
 } finally {
