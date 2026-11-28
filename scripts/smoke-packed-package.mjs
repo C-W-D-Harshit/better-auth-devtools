@@ -48,10 +48,14 @@ try {
     import { devtools } from "better-auth-devtools";
     import { devtoolsClientPlugin } from "better-auth-devtools/plugin";
     import { BetterAuthDevtools } from "better-auth-devtools/react";
+    import { signInAs } from "better-auth-devtools/playwright";
+    import { mountBetterAuthDevtools } from "better-auth-devtools/vanilla";
 
     assert.equal(devtools().id, "better-auth-devtools");
     assert.equal(devtoolsClientPlugin().id, "better-auth-devtools");
     assert.equal(typeof BetterAuthDevtools, "function");
+    assert.equal(typeof signInAs, "function");
+    assert.equal(typeof mountBetterAuthDevtools, "function");
     assert.equal(
       renderToString(React.createElement(BetterAuthDevtools, { enabled: false })),
       ""

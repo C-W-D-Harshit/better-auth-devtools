@@ -43,9 +43,21 @@ afterEach(() => {
   cleanup();
   sessionStorage.clear();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("BetterAuthDevtools", () => {
+  it("renders nothing and makes no requests in production builds", () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubEnv("NODE_ENV", "production");
+
+    const { container } = render(<BetterAuthDevtools />);
+
+    expect(container.innerHTML).toBe("");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("discovers the server, shows signed-out state, and exposes both creation paths", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
       basicFetch(input),
