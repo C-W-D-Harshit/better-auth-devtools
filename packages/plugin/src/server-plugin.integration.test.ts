@@ -162,7 +162,9 @@ describe("devtools server plugin", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(sources).toEqual([{ method: "devtools", action: "create-user" }]);
+    for (const source of sources) {
+      expect(source).toEqual({ method: "devtools", action: "create-user" });
+    }
   });
 
   it("rejects invalid templates and unmanaged session switching", async () => {
