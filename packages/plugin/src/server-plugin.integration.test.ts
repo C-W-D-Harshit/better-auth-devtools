@@ -4,6 +4,7 @@ import { ENDPOINTS } from "./endpoints.js";
 import type {
   CreateUserResponse,
   ListUsersResponse,
+  SearchAllUsersResponse,
   SearchUsersResponse,
 } from "./payloads.js";
 import {
@@ -504,5 +505,87 @@ describe("devtools server plugin", () => {
       code: "INVALID_PATCH",
     });
     expect(profile.get(user.userId)).toBe("Lives in app storage");
+  });
+
+  it("expires the server session while the browser keeps its cookie", async () => {
+    const app = await createTestAuth({
+      session: { cookieCache: { enabled: true } },
+      plugins: [devtools({ enabled: true })],
+    });
+    const { user } = await app.json<CreateUserResponse>(
+      app.post(ENDPOINTS.CREATE_USER, { template: "user" }),
+    );
+    await app.post(ENDPOINTS.LOGIN, { userId: user.userId });
+    expect(await app.json(app.get("/get-session"))).not.toBeNull();
+
+    const expired = await app.post(ENDPOINTS.EXPIRE_SESSION, {});
+
+    expect(expired.status).toBe(200);
+    expect([...app.cookies.keys()]).toContain("better-auth.session_token");
+    expect(await app.json(app.get("/get-session"))).toBeNull();
+    const again = await app.post(ENDPOINTS.EXPIRE_SESSION, {});
+    expect(again.status).toBe(401);
+  });
+
+  it("switches to unmanaged users only when switchToAnyUser is set", async () => {
+    const managedOnly = await createTestAuth({
+      emailAndPassword: { enabled: true },
+      plugins: [devtools({ enabled: true })],
+    });
+    const closed = await managedOnly.json<{ user: { id: string } }>(
+      managedOnly.auth.api.signUpEmail({
+        body: {
+          email: "real@example.com",
+          password: "password1234",
+          name: "Real",
+        },
+        asResponse: true,
+      }),
+    );
+    expect((await managedOnly.get(ENDPOINTS.SEARCH_ALL_USERS)).status).toBe(
+      403,
+    );
+    expect(
+      (await managedOnly.post(ENDPOINTS.LOGIN, { userId: closed.user.id }))
+        .status,
+    ).toBe(403);
+
+    const app = await createTestAuth({
+      emailAndPassword: { enabled: true },
+      plugins: [devtools({ enabled: true, switchToAnyUser: true })],
+    });
+    const real = await app.json<{ user: { id: string } }>(
+      app.auth.api.signUpEmail({
+        body: {
+          email: "real@example.com",
+          password: "password1234",
+          name: "Real",
+        },
+        asResponse: true,
+      }),
+    );
+    await app.post(ENDPOINTS.CREATE_USER, { template: "user" });
+    await expect(app.json(app.get(ENDPOINTS.CONFIG))).resolves.toMatchObject({
+      capabilities: { switchToAnyUser: true },
+    });
+
+    const search = await app.json<SearchAllUsersResponse>(
+      app.get(`${ENDPOINTS.SEARCH_ALL_USERS}?query=REAL`),
+    );
+    expect(search).toEqual({
+      users: [
+        { userId: real.user.id, email: "real@example.com", label: "Real" },
+      ],
+      hasMore: false,
+      nextCursor: null,
+    });
+    const login = await app.post(ENDPOINTS.LOGIN, { userId: real.user.id });
+    expect(login.status).toBe(200);
+    await expect(app.json(app.get("/get-session"))).resolves.toMatchObject({
+      user: { email: "real@example.com" },
+    });
+    expect(
+      (await app.post(ENDPOINTS.DELETE_USER, { userId: real.user.id })).status,
+    ).toBe(403);
   });
 });

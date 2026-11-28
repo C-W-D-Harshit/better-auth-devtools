@@ -7,9 +7,11 @@ import type {
   DeleteUserResponse,
   DevtoolsPublicConfig,
   DevtoolsErrorResponse,
+  ExpireSessionResponse,
   ListUsersResponse,
   LoginRequest,
   LoginResponse,
+  SearchAllUsersResponse,
   SearchUsersRequest,
   SearchUsersResponse,
   SessionResponse,
@@ -50,6 +52,9 @@ export interface DevtoolsClientActions<
   searchDevtoolsUsers: (
     query?: SearchUsersRequest,
   ) => DevtoolsFetchResult<SearchUsersResponse>;
+  searchAllDevtoolsUsers: (
+    query?: SearchUsersRequest,
+  ) => DevtoolsFetchResult<SearchAllUsersResponse>;
   createDevtoolsUser: (
     data: CreateUserRequest<TTemplateKey>,
   ) => DevtoolsFetchResult<CreateUserResponse>;
@@ -65,6 +70,7 @@ export interface DevtoolsClientActions<
   updateDevtoolsSession: (
     data: UpdateSessionRequest<TFields, TEditableKey>,
   ) => DevtoolsFetchResult<UpdateSessionResponse<TFields, TEditableKey>>;
+  expireDevtoolsSession: () => DevtoolsFetchResult<ExpireSessionResponse>;
 }
 
 export interface DevtoolsClientPlugin<
@@ -79,6 +85,14 @@ export interface DevtoolsClientPlugin<
     ) => Promise<TData>,
   ) => DevtoolsClientActions<TTemplateKey, TFields, TEditableKey>;
   $InferServerPlugin: ReturnType<typeof devtoolsPlugin>;
+}
+
+function withSearchParams(path: string, query: SearchUsersRequest) {
+  const params = new URLSearchParams();
+  if (query.query) params.set("query", query.query);
+  if (query.cursor) params.set("cursor", query.cursor);
+  if (query.limit !== undefined) params.set("limit", String(query.limit));
+  return params.size ? `${path}?${params}` : path;
 }
 
 /**
@@ -108,14 +122,13 @@ export const devtoolsClientPlugin = <
           );
         },
         searchDevtoolsUsers: async (query: SearchUsersRequest = {}) => {
-          const params = new URLSearchParams();
-          if (query.query) params.set("query", query.query);
-          if (query.cursor) params.set("cursor", query.cursor);
-          if (query.limit !== undefined)
-            params.set("limit", String(query.limit));
-          const suffix = params.size ? `?${params}` : "";
           return $fetch<SearchUsersResponse, DevtoolsFetchError>(
-            `${ENDPOINTS.SEARCH_USERS}${suffix}`,
+            withSearchParams(ENDPOINTS.SEARCH_USERS, query),
+          );
+        },
+        searchAllDevtoolsUsers: async (query: SearchUsersRequest = {}) => {
+          return $fetch<SearchAllUsersResponse, DevtoolsFetchError>(
+            withSearchParams(ENDPOINTS.SEARCH_ALL_USERS, query),
           );
         },
         createDevtoolsUser: async (data: CreateUserRequest<TTemplateKey>) => {
@@ -162,6 +175,12 @@ export const devtoolsClientPlugin = <
             body: data,
           });
         },
+        expireDevtoolsSession: async () => {
+          return $fetch<ExpireSessionResponse, DevtoolsFetchError>(
+            ENDPOINTS.EXPIRE_SESSION,
+            { method: "POST", body: {} },
+          );
+        },
       };
     },
     pathMethods: {
@@ -169,6 +188,7 @@ export const devtoolsClientPlugin = <
       [ENDPOINTS.DELETE_USER]: "POST",
       [ENDPOINTS.LOGIN]: "POST",
       [ENDPOINTS.UPDATE_SESSION]: "POST",
+      [ENDPOINTS.EXPIRE_SESSION]: "POST",
     },
   } satisfies BetterAuthClientPlugin;
 

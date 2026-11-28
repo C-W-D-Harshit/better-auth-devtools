@@ -6,6 +6,29 @@ export interface ManagedTestUserTemplate<
   meta?: TMeta;
   /** Fields written to Better Auth's user model by the zero-config creator. */
   user?: Record<string, unknown>;
+  /** Requires the organization plugin. The org is created on first use. */
+  organization?: DevtoolsOrganizationTemplate;
+}
+
+export interface DevtoolsOrganizationTemplate {
+  slug: string;
+  /** Defaults to the slug. */
+  name?: string;
+  /** Defaults to `member`. */
+  role?: string;
+}
+
+export interface DevtoolsOrganizationMembership {
+  id: string;
+  name: string;
+  slug: string;
+  role: string;
+}
+
+export interface DevtoolsUserSummary {
+  userId: string;
+  email: string;
+  label: string;
 }
 
 export type DevtoolsTemplateKey<
@@ -131,6 +154,11 @@ export interface DevtoolsPluginConfig<
   enabled?: boolean | (() => boolean);
   /** In-memory limiter enforced independently of Better Auth's global limiter. */
   rateLimit?: false | DevtoolsRateLimitOptions;
+  /**
+   * Let the panel list and switch to every user in the database, not only
+   * DevTools-managed users. Defaults to false.
+   */
+  switchToAnyUser?: boolean;
 }
 
 export type DevtoolsOptions<
