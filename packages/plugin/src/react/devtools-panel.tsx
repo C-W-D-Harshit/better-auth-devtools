@@ -531,6 +531,11 @@ export function DevtoolsPanel({
       await syncHost("sign-out", "Signed out.");
     });
   };
+  const changeScope = (next: UserScope) => {
+    if (next === scope) return;
+    setScope(next);
+    setUsers({ data: null, loading: true, error: null });
+  };
   const expireSession = async () => {
     await run("expire", async () => {
       await post<{ success: true }>(ENDPOINTS.EXPIRE_SESSION, {});
@@ -814,7 +819,7 @@ export function DevtoolsPanel({
                         key={option}
                         type="button"
                         aria-pressed={scope === option}
-                        onClick={() => setScope(option)}
+                        onClick={() => changeScope(option)}
                         style={{
                           ...styles.scopeTab,
                           ...(scope === option ? styles.scopeTabActive : {}),

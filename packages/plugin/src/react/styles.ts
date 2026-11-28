@@ -386,6 +386,6 @@ export const styles = {
   scopeTabActive: {
     background: "#2a2a3e",
     color: "#fff",
-    borderColor: "#5a6a9e",
+    border: "1px solid #5a6a9e",
   },
 } satisfies Record<string, CSSProperties>;
